@@ -1,0 +1,34 @@
+/* 推荐页用稳定的外层列表控制显隐，换片时按钮留在视口内。 */
+body > #dy-quick-block-v1 {
+  all: initial !important;
+  display: none !important;
+  position: fixed !important;
+  top: 72px !important;
+  right: 68px !important;
+  z-index: 2147483646 !important;
+  position-visibility: always !important;
+  position-anchor: none !important;
+  pointer-events: none !important;
+}
+
+body:has(#slidelist, .page-recommend-container, [data-e2e="slideList"], #slider-card,
+  [data-e2e="feed-active-video"], [data-e2e="feed-live"], [data-e2e="live-slider"],
+  [data-e2e="live-preview-player"], [data-e2e="video-detail"]) > #dy-quick-block-v1,
+body > #dy-quick-block-v1[data-busy] {
+  display: block !important;
+}
+
+/* 相关推荐可能也标为活动视频。只用主播放器定位，给右侧关闭键留出空间。 */
+:is([data-e2e="feed-active-video"] > .playerContainer,
+    [data-e2e="video-detail"] [data-e2e="player-container"]):not(
+    :is(#layoutSideCard, #videoSideCard, #videoSideBar, #relatedVideoCard, #detailrelatedVideoCard, [data-e2e="aweme-relate"]) *) {
+  anchor-name: --dy-quick-block-player;
+}
+
+/* 仅详情页或打开侧栏时使用横向偏移。绝不跟随上一个视频上下滚动。 */
+body:has([data-e2e="video-detail"], #videoSideBar, #videoSideCard, #layoutSideCard):not(
+  :has(#slider-card, [data-e2e="feed-live"], [data-e2e="live-slider"], [data-e2e="live-preview-player"])
+) > #dy-quick-block-v1 {
+  position-anchor: --dy-quick-block-player !important;
+  right: clamp(16px, calc(anchor(right, 52px) + 16px), min(480px, 50vw)) !important;
+}
