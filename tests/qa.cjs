@@ -386,9 +386,9 @@ const setFeedback=async (extra={})=>{
   }}}}]};
  },{media,viewer,extra,uid});
 };
-const feedbackCheck=async (word,steps)=>{
+const feedbackCheck=async (word,steps,trigger=click)=>{
  const pages=context.pages().length;
- await click();
+ await trigger();
  await expect(word,['get','post']);
  await wait(60);
  assert.deepEqual(followUps.map(x=>x.kind),steps);
@@ -484,6 +484,90 @@ await feedbackCheck('不想看该主播',[]);
 assert.deepEqual(await countLive(),[['liveViewDotliveDislikeAnchor','feed-live']]);
 await setLive(actualTitle+'<div id="slider-card" data-e2e="feed-live" class="isSmallWindow"></div>');
 await feedbackCheck('已拉黑',[]);assert.deepEqual(await countLive(),[]);
+
+// Use actual Chrome key events for the shortcut. Synthetic events are a negative case.
+const shortcut=()=>page.keyboard.press('Alt+KeyX');
+const ignoredShortcut=async (label,trigger=shortcut)=>{
+ await trigger();
+ await wait(70);
+ assert.deepEqual(all,[],label);
+ assert.deepEqual(followUps,[],label);
+ assert.ok(!(await status()),label+' should be ignored silently');
+ console.log('ok',++checks,'shortcut ignored:',label);
+};
+await setFeedback();reasons=exact;
+await feedbackCheck('已提交「我不喜欢」',['reason','report'],shortcut);
+assert.equal(followUps[1].body.object_id,vId);
+assert.equal(followUps[1].body.reason,'73');
+await setLive(actualTitle);
+await feedbackCheck('不想看该主播',[],shortcut);
+assert.deepEqual(await countLive(),[['liveViewDotliveDislikeAnchor','live-slider']]);
+
+await reset();
+for(const key of ['KeyX','Alt+KeyC','Control+Alt+KeyX','Shift+Alt+KeyX','Meta+Alt+KeyX']){
+ await ignoredShortcut(key,()=>page.keyboard.press(key));
+}
+await ignoredShortcut('untrusted Alt+X',()=>page.evaluate(()=>{
+ document.body.dispatchEvent(new KeyboardEvent('keydown',{
+  bubbles:true,cancelable:true,composed:true,key:'x',code:'KeyX',altKey:true
+ }));
+}));
+for(const [label,html] of [
+ ['search input','<input type="search">'],
+ ['textarea','<textarea></textarea>'],
+ ['comment editor','<div contenteditable="true">评论</div>'],
+ ['textbox role','<div role="textbox" tabindex="0"></div>'],
+ ['native dialog','<dialog style="margin:0"><button>退出</button></dialog>'],
+ ['custom modal','<div role="dialog" aria-modal="true"><button>关闭</button></div>']
+]){
+ await reset(feed+html);
+ if(label==='native dialog')await page.locator('dialog').evaluate(el=>el.showModal());
+ else await page.locator('input,textarea,[contenteditable],[role="textbox"],[role="dialog"] button').focus();
+ await ignoredShortcut(label);
+}
+await reset(feed+'<input>');
+await page.locator('input').focus();
+await page.evaluate(()=>document.addEventListener('keydown',e=>{
+ if(e.code==='KeyX')window.imeKey=e.isTrusted&&e.isComposing;
+},true));
+await cdp.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5});
+await ignoredShortcut('IME composition');
+assert.equal(await page.evaluate(()=>window.imeKey),true);
+await cdp.send('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0});
+
+// Repeat only after the first operation finishes, so a disabled button cannot mask a missing repeat guard.
+await setFeedback();
+await page.keyboard.down('Alt');
+try {
+ await page.keyboard.down('KeyX');
+ await expect('已反馈「不感兴趣」',['get','post']);
+ await page.keyboard.down('KeyX');
+ await wait(100);
+ assert.deepEqual(calls,['get','post']);
+ assert.deepEqual(followUps.map(x=>x.kind),['reason','dislike']);
+}finally{
+ await page.keyboard.up('KeyX');
+ await page.keyboard.up('Alt');
+}
+await reset();
+const lookup=page.waitForRequest(req=>req.url().startsWith(getURL),{timeout:2000});
+const resume=Promise.withResolvers();
+get=async r=>{await resume.promise;await respond(r,info());};
+try {
+ await shortcut();await lookup;
+ await shortcut();await click();
+ assert.deepEqual(calls,['get']);
+}finally{resume.resolve();}
+await expect('已拉黑',['get','post']);
+await setFeedback();
+get=async r=>{
+ await page.evaluate(()=>document.querySelector('main').dataset.e2e='feed-video');
+ await respond(r,info());
+};
+await shortcut();await refused('shortcut target switched during profile lookup',['get']);
+assert.deepEqual(followUps,[]);
+await reset(feed,'https://example.org/');
+await ignoredShortcut('unrelated domain');
 assert.deepEqual(errors,[]);
 console.log('All',checks,'passed');
 }finally{await context.close();}

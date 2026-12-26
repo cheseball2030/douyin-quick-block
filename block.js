@@ -342,7 +342,10 @@
     button:active:enabled { background: #ac183a; }
     button:focus-visible, a:focus-visible { outline: 2px solid white; outline-offset: 2px; }
     button:disabled { cursor: wait; }
-    .symbol { width: 16px; height: 16px; background: center/contain no-repeat url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAAEnQAABJ0Ad5mH3gAAAKGSURBVDhPhZFdSJNRGMef89hVkuRdF+WNgbZyaxqoa+rmtvfdzCwiCoIQapZedNGNRfQJKnQTQREIQYSXFSQZCQViRlQaU2jB5tIycQ0/5se7+e5933OemB+lk/IHDxz+5//8zznPAfgPKfCaU+CyZuqbIqBuG2fyTY3JXGcy6UxuSWuZvg0sgjdfQ+mSyqQRQi9F0UHjrIoMlCmB0qiBvmYB0u7MPvgKFcU6q3mfZJLK0UtjWEnvsER5wfYGnjPTlx60qhG0k54OYpJqMF8gifKJ5W6irDZ3wyBBDc2gh0JoT/VicfIJKwzeh7wbd2Dnhccs/8MrLFoYwjL1F1YT4WFKMunlakCuv/HKHIGD4uAyvkOpHgSr1g9Feg/sEa+hwHgLJnUAzOowHEjFmFMjrCGFedqXA4TIqbvaFksHJLK8QjGd5XOWBh43N/Aps59PWvxixuLns5ZzfN50hi+gxIkdIgWly6s3QNOj9pACZaTVXhNciD+1llVt0d1M6cMWwetaGSEABrs7+3NrSVibhPY5LLTBiNADw8IIRJYqvU5r2kBIcHMjKVARi4In+08AiIn6i+evk4BSoYCTT0G1/gPseghsIgTlNAo2PQpVxhw4eHrYCSa1/m1OQ7Q1p+/ZWCRbJgHV/Cc49E9QwjuhoPcp5Hf0wf7EN7DrGsikMmmCoGr7+oClkPhR5917xMFGCriMIJbzN2iOdrN9I0NYqs+imzj61r99Azzccrq5lQhslACnEUa7CLODNM/ctPR14KlfcbKMzjWIcMuRW7dpmjlIQCUnkGlhi0+NZ7mPZVr/jZg+VdjxcLLL5qePecfHHxSdrMi0bI4Qu2B6sAliXTsyt9byG+E+ckpCgE7iAAAAAElFTkSuQmCC"); }
+    .symbol {
+      width: 16px; height: 16px;
+      background: center/contain no-repeat url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='12 12 104 104'><g transform='rotate(-45 64 64)' fill='none' stroke-width='16' stroke-linecap='round'><path d='M31 43a39 39 0 0 1 66 0' stroke='%2336F0DE'/><path d='M31 85a39 39 0 0 0 66 0' stroke='%23FF3C64'/><path d='M18 64h92' stroke='white'/></g></svg>");
+    }
     .notice {
       position: absolute; right: 0; top: 40px; border-radius: 11px;
       padding: 9px 13px; width: max-content; max-width: min(350px, 85vw);
@@ -355,10 +358,12 @@
   `;
   const button = document.createElement('button');
   button.type = 'button';
-  button.title = '一键拉黑并反馈「我不喜欢」；无此选项时反馈「不感兴趣」，直播选「不想看该主播」';
-  button.setAttribute('aria-label', '拉黑当前视频作者或直播主播');
+  button.title = '拉黑并自动反馈（Alt + X）\n优先「我不喜欢」，其次「不感兴趣」，直播选「不想看该主播」';
+  button.setAttribute('aria-label', '拉黑当前视频作者或直播主播并自动反馈');
+  button.setAttribute('aria-keyshortcuts', 'Alt+X');
   const symbol = document.createElement('span');
   symbol.className = 'symbol';
+  symbol.setAttribute('aria-hidden', 'true');
   const label = document.createTextNode('拉黑');
   button.append(symbol, label);
   const notice = document.createElement('div');
@@ -398,7 +403,7 @@
     if (event.repeat) event.preventDefault();
     else rememberTarget();
   });
-  button.addEventListener('click', async event => {
+  button.addEventListener('click', event => {
     event.stopPropagation();
     if (!event.isTrusted || event.button !== 0 || event.detail > 1 || button.disabled) return;
     const item = target();
@@ -406,6 +411,32 @@
     pressed = null;
     if (!item) return show('无法确定唯一作者，未提交' + (reason ? '（' + reason + '）' : ''), 'error');
     if (!same(start, item)) return show('视频已切换，未提交', 'error');
+    void submit(item);
+  });
+
+  // 只在抖音顶层文档内响应用户按下的 Alt+X。普通按键不读取页面。
+  document.addEventListener('keydown', event => {
+    if (!event.altKey || event.code !== 'KeyX' || event.ctrlKey || event.shiftKey || event.metaKey ||
+        !event.isTrusted || event.repeat || event.isComposing || event.keyCode === 229 ||
+        event.defaultPrevented || button.disabled || document.hidden || !document.hasFocus()) return;
+    const edit = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"]';
+    if (document.designMode === 'on' || event.composedPath().some(node => node instanceof HTMLElement &&
+        (node.isContentEditable || node.matches(edit)))) return;
+    const visible = node => node.checkVisibility({visibilityProperty:true, opacityProperty:true});
+    if (!visible(button) || [...document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], [role="alertdialog"]')]
+        .some(visible)) return;
+    const {x, y, width, height} = button.getBoundingClientRect();
+    if (document.elementFromPoint(x + width / 2, y + height / 2) !== host) return;
+    const item = target();
+    if (!item) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pressed = null;
+    void submit(item);
+  });
+
+  async function submit(item) {
+    if (button.disabled) return;
     button.disabled = true;
     host.setAttribute('data-busy', '');
     notice.replaceChildren();
@@ -419,6 +450,6 @@
       label.data = '拉黑';
       host.removeAttribute('data-busy');
     }
-  });
+  }
   document.body.append(host);
 })();
